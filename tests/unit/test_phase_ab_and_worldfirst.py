@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
+
+import pytest
 
 from memoraos import MemoryOS
 from memoraos.attest import create_receipt, verify_receipt
@@ -142,6 +145,9 @@ def test_epistemic_taint_and_windsurf_vscode_hooks(tmp_path: Path):
 
 
 def test_key_rotation_and_purge_plaintext_sources(tmp_path: Path):
+    pytest.importorskip("cryptography")
+    if not hasattr(sqlite3.Connection, "serialize"):
+        pytest.skip("encryption at rest needs Python 3.11+ (sqlite3 serialize)")
     data_dir = tmp_path / "mem"
     mem = MemoryOS.local(data_dir)
     mem.remember("Sensitive note", user_id="u1")
