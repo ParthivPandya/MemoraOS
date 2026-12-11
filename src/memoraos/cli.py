@@ -18,7 +18,7 @@ from .storage.db import convert_database
 
 def _engine(args: argparse.Namespace) -> MemoryOS:
     try:
-        return MemoryOS.local(args.data_dir)
+        return MemoryOS.local(args.data_dir, preset=getattr(args, "preset", None))
     except EncryptionError as exc:
         print(f"memoraos: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
@@ -72,6 +72,7 @@ def _ci(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="memoraos", description="MemoraOS adaptive memory engine")
     p.add_argument("--data-dir", default=None, help="data directory (default ./.memoraos)")
+    p.add_argument("--preset", default=None, choices=["fast", "strict", "accurate"], help="engine preset")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -83,6 +84,7 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("query")
     q.add_argument("--user", required=True)
     q.add_argument("--as-of")
+    q.add_argument("--max-tokens", type=int, default=None)
     q.add_argument("--explain", action="store_true")
     c = sub.add_parser("consolidate")
     c.add_argument("--user", required=True)
@@ -138,16 +140,16 @@ def main(argv: list[str] | None = None) -> int:
     hk = sub.add_parser("hook", help="coding-agent hooks (claude-code, cursor, codex): install/uninstall, or capture a hook payload from stdin")
     hks = hk.add_subparsers(dest="hook_cmd", required=True)
     hi = hks.add_parser("install", help="add the hook to the agent's config (claude-code: settings.json, cursor: hooks.json, codex: hooks.json)")
-    hi.add_argument("target", choices=["claude-code", "cursor", "codex"])
+    hi.add_argument("target", choices=["claude-code", "cursor", "codex", "windsurf", "vscode"])
     hi.add_argument("--user", required=True)
     hi.add_argument("--project", action="store_true", help="write the project-level config in the current directory instead of the user-level one")
     hi.add_argument("--no-inject", action="store_true", help="capture only: do not add memory to the agent's context (claude-code, codex)")
     hu = hks.add_parser("uninstall", help="remove the hook")
-    hu.add_argument("target", choices=["claude-code", "cursor", "codex"])
+    hu.add_argument("target", choices=["claude-code", "cursor", "codex", "windsurf", "vscode"])
     hu.add_argument("--project", action="store_true")
     hc = hks.add_parser("capture", help="read a hook payload (JSON) on stdin and store the text as hypotheses")
     hc.add_argument("--user", required=True)
-    hc.add_argument("--agent", choices=["claude-code", "cursor", "codex"], default="claude-code")
+    hc.add_argument("--agent", choices=["claude-code", "cursor", "codex", "windsurf", "vscode"], default="claude-code")
     hc.add_argument("--inject", action="store_true", help="codex: also print cited memory for the prompt (recalled before the prompt is stored)")
     hj = hks.add_parser("inject", help="read a hook payload on stdin and print cited memory and failed-attempt warnings for the agent (stores nothing)")
     hj.add_argument("--user", required=True)
@@ -155,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
 
     st = sub.add_parser("setup", help="install the hooks of every detected coding agent against one shared store (default ~/.memoraos)")
     st.add_argument("--user", required=True)
-    st.add_argument("--agents", nargs="*", choices=["claude-code", "cursor", "codex"], help="default: those whose config folder exists")
+    st.add_argument("--agents", nargs="*", choices=["claude-code", "cursor", "codex", "windsurf", "vscode"], help="default: those whose config folder exists")
     st.add_argument("--project", action="store_true", help="write project-level configs in the current directory")
     st.add_argument("--no-inject", action="store_true", help="capture only, no memory injection")
     st.add_argument("--dry-run", action="store_true")
@@ -189,6 +191,26 @@ def main(argv: list[str] | None = None) -> int:
     mb.add_argument("--tenant", default="default")
     mb.add_argument("--require-signature", action="store_true", help=f"fail unless the signature verifies with the key in {BUNDLE_KEY_ENV}")
     mb.add_argument("--dry-run", action="store_true")
+
+    br = sub.add_parser("branch", help="Git-branch-scoped copy-on-write memory overlays")
+    brs = br.add_subparsers(dest="branch_cmd", required=True)
+    bs = brs.add_parser("status")
+    bs.add_argument("--user", required=True)
+    bs.add_argument("--repo", default=".")
+    bl = brs.add_parser("list")
+    bl.add_argument("--user", required=True)
+    bm = brs.add_parser("merge")
+    bm.add_argument("source_branch")
+    bm.add_argument("--into", default="main")
+    bm.add_argument("--user", required=True)
+    bm.add_argument("--force", action="store_true")
+
+    at = sub.add_parser("attest", help="generate a cryptographic selective-disclosure memory receipt")
+    at.add_argument("recall_id")
+    at.add_argument("--user", required=True)
+    at.add_argument("--out", default=None)
+    vr = sub.add_parser("verify-receipt", help="verify a .receipt.json file offline")
+    vr.add_argument("file")
 
     b = sub.add_parser("bench", help="run the benchmark suite")
     b.add_argument("--seed", type=int, default=7)
@@ -344,7 +366,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "remember":
             _print(eng.remember(args.text, user_id=args.user, effective_at=args.effective_at).model_dump())
         elif args.cmd == "recall":
-            res = eng.recall(args.query, user_id=args.user, as_of=args.as_of)
+            res = eng.recall(args.query, user_id=args.user, as_of=args.as_of, max_tokens=args.max_tokens)
             _print(res.model_dump())
             if args.explain:
                 _print(eng.explain(res.recall_id, user_id=args.user))
@@ -379,6 +401,32 @@ def main(argv: list[str] | None = None) -> int:
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"memoraos {args.cmd}: {exc}", file=sys.stderr)
                 return 2
+        elif args.cmd == "branch":
+            from . import branch as br_mod
+
+            if args.branch_cmd == "status":
+                cur = br_mod.current_git_branch(args.repo)
+                _print({"git_branch": cur, **(br_mod.branch_diff(eng, cur, user_id=args.user) if cur else {"memories": 0, "conflicts": []})})
+            elif args.branch_cmd == "list":
+                _print(br_mod.list_branches(eng, user_id=args.user))
+            else:
+                res = br_mod.merge_branch(eng, args.source_branch, target_branch=args.into, user_id=args.user, force=args.force)
+                _print(res)
+                return 1 if res.get("aborted") else 0
+        elif args.cmd == "attest":
+            from . import attest
+
+            rec = attest.create_receipt(eng, args.recall_id, user_id=args.user, hmac_key=os.environ.get(attest.ENV_RECEIPT_KEY))
+            if args.out:
+                Path(args.out).write_text(json.dumps(rec, indent=2, ensure_ascii=False), encoding="utf-8")
+            _print(rec)
+        elif args.cmd == "verify-receipt":
+            from . import attest
+
+            data = json.loads(Path(args.file).read_text(encoding="utf-8"))
+            res = attest.verify_receipt(data, hmac_key=os.environ.get(attest.ENV_RECEIPT_KEY))
+            _print(res)
+            return 0 if res["valid"] else 1
         elif args.cmd in ("sync", "sleep", "link", "lineage", "replay"):
             try:
                 if args.cmd == "sync":

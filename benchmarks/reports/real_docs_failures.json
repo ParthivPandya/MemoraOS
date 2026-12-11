@@ -1,5 +1,5 @@
 {
-  "corpus_sha256": "f7f72a5718130f61b9a5384cf531d6f747b7b878f072b2136aa0140aeeb98aac",
+  "corpus_sha256": "ea65c3ff76e7fc55b30b0f63bf415b0914a4435643e6d26448a89bb94b401e5d",
   "anchor": null,
   "rows": [
     {
@@ -101,8 +101,8 @@
       "answerable": true,
       "status": "answered",
       "strategy": "hybrid",
-      "correct": false,
-      "cause": "ANSWER_GENERATION_FAILURE"
+      "correct": true,
+      "cause": null
     },
     {
       "qid": "rd10",
@@ -113,7 +113,7 @@
       "strategy": "vector",
       "correct": false,
       "cause": "OVERSTRICT_ABSTENTION",
-      "guard": "term coverage below the support threshold"
+      "guard": "named entity missing from evidence"
     },
     {
       "qid": "rd11",
@@ -124,7 +124,7 @@
       "strategy": "vector",
       "correct": false,
       "cause": "OVERSTRICT_ABSTENTION",
-      "guard": "term coverage below the support threshold"
+      "guard": "attribute-word guard"
     },
     {
       "qid": "rd12",
@@ -233,11 +233,10 @@
       "question": "How much GPU memory does the Memorilla README call for?",
       "tag": "dev/latent",
       "answerable": true,
-      "status": "insufficient_evidence",
-      "strategy": "vector",
-      "correct": false,
-      "cause": "OVERSTRICT_ABSTENTION",
-      "guard": "attribute-word guard"
+      "status": "answered",
+      "strategy": "hybrid",
+      "correct": true,
+      "cause": null
     },
     {
       "qid": "rd23",
@@ -315,10 +314,11 @@
       "question": "When several strategies score within the tolerance, which one does the router choose?",
       "tag": "heldout/routing",
       "answerable": true,
-      "status": "answered",
-      "strategy": "hybrid",
+      "status": "insufficient_evidence",
+      "strategy": "vector",
       "correct": false,
-      "cause": "ANSWER_GENERATION_FAILURE"
+      "cause": "OVERSTRICT_ABSTENTION",
+      "guard": "attribute-word guard"
     },
     {
       "qid": "rd31",
@@ -358,10 +358,11 @@
       "question": "How much RAM did the benchmark machine have?",
       "tag": "heldout/performance",
       "answerable": true,
-      "status": "answered",
-      "strategy": "hybrid",
-      "correct": true,
-      "cause": null
+      "status": "insufficient_evidence",
+      "strategy": "vector",
+      "correct": false,
+      "cause": "OVERSTRICT_ABSTENTION",
+      "guard": "attribute-word guard"
     },
     {
       "qid": "rd35",
@@ -398,10 +399,11 @@
       "question": "Which tool is suggested for disk encryption of the data directory on Windows?",
       "tag": "heldout/security",
       "answerable": true,
-      "status": "answered",
-      "strategy": "exact",
+      "status": "insufficient_evidence",
+      "strategy": "vector",
       "correct": false,
-      "cause": "ANSWER_GENERATION_FAILURE"
+      "cause": "OVERSTRICT_ABSTENTION",
+      "guard": "named entity missing from evidence"
     },
     {
       "qid": "rd39",
@@ -412,7 +414,7 @@
       "strategy": "vector",
       "correct": false,
       "cause": "OVERSTRICT_ABSTENTION",
-      "guard": "term coverage below the support threshold"
+      "guard": "attribute-word guard"
     },
     {
       "qid": "rd40",
@@ -470,10 +472,11 @@
       "question": "What is the name of the typed model for an extracted fact in ADR-0002?",
       "tag": "heldout/decisions",
       "answerable": true,
-      "status": "answered",
-      "strategy": "exact",
+      "status": "insufficient_evidence",
+      "strategy": "vector",
       "correct": false,
-      "cause": "ANSWER_GENERATION_FAILURE"
+      "cause": "OVERSTRICT_ABSTENTION",
+      "guard": "term coverage below the support threshold"
     },
     {
       "qid": "ru0",
@@ -490,11 +493,10 @@
       "question": "Which Kubernetes version does MemoraOS require?",
       "tag": "dev/absent_topic",
       "answerable": false,
-      "status": "answered",
-      "strategy": "hybrid",
-      "correct": false,
-      "cause": "FALSE_ACCEPTANCE",
-      "detail": "docs/V02_REPOSITORY_AUDIT.md > 2. Findings that change the plan"
+      "status": "insufficient_evidence",
+      "strategy": "vector",
+      "correct": true,
+      "cause": null
     },
     {
       "qid": "ru2",
@@ -512,11 +514,10 @@
       "question": "Which GraphQL endpoint exposes recall?",
       "tag": "dev/absent_topic",
       "answerable": false,
-      "status": "answered",
-      "strategy": "hybrid",
-      "correct": false,
-      "cause": "FALSE_ACCEPTANCE",
-      "detail": "docs/PERFORMANCE.md > Optimisations implemented"
+      "status": "insufficient_evidence",
+      "strategy": "vector",
+      "correct": true,
+      "cause": null
     },
     {
       "qid": "ru4",
@@ -594,22 +595,20 @@
       "question": "Which Prometheus metric tracks recall latency?",
       "tag": "dev/absent_topic",
       "answerable": false,
-      "status": "answered",
-      "strategy": "hybrid",
-      "correct": false,
-      "cause": "FALSE_ACCEPTANCE",
-      "detail": "docs/BENCHMARK_METHODOLOGY.md > Scoring (all mechanical, no LLM judge)"
+      "status": "insufficient_evidence",
+      "strategy": "vector",
+      "correct": true,
+      "cause": null
     },
     {
       "qid": "ru12",
       "question": "What OAuth scopes does the API require?",
       "tag": "heldout/absent_topic",
       "answerable": false,
-      "status": "answered",
-      "strategy": "hybrid",
-      "correct": false,
-      "cause": "FALSE_ACCEPTANCE",
-      "detail": "docs/SECURITY.md > Implemented controls"
+      "status": "insufficient_evidence",
+      "strategy": "vector",
+      "correct": true,
+      "cause": null
     },
     {
       "qid": "ru13",
@@ -664,30 +663,30 @@
   ],
   "summary": {
     "questions": 64,
-    "wrong": 28,
+    "wrong": 23,
     "answerable": 46,
-    "answerable_missed": 22,
+    "answerable_missed": 21,
     "by_cause": {
-      "ANSWER_GENERATION_FAILURE": 9,
-      "OVERSTRICT_ABSTENTION": 12,
+      "ANSWER_GENERATION_FAILURE": 5,
+      "OVERSTRICT_ABSTENTION": 15,
       "RETRIEVAL_MISS": 1,
-      "FALSE_ACCEPTANCE": 6
+      "FALSE_ACCEPTANCE": 2
     },
     "overstrict_guards": {
-      "term coverage below the support threshold": 10,
-      "attribute-word guard": 2
+      "term coverage below the support threshold": 8,
+      "named entity missing from evidence": 2,
+      "attribute-word guard": 5
     },
     "by_split": {
       "dev": {
-        "ANSWER_GENERATION_FAILURE": 4,
-        "OVERSTRICT_ABSTENTION": 8,
-        "FALSE_ACCEPTANCE": 5
+        "ANSWER_GENERATION_FAILURE": 3,
+        "OVERSTRICT_ABSTENTION": 7,
+        "FALSE_ACCEPTANCE": 2
       },
       "heldout": {
-        "ANSWER_GENERATION_FAILURE": 5,
+        "OVERSTRICT_ABSTENTION": 8,
         "RETRIEVAL_MISS": 1,
-        "OVERSTRICT_ABSTENTION": 4,
-        "FALSE_ACCEPTANCE": 1
+        "ANSWER_GENERATION_FAILURE": 2
       }
     }
   }

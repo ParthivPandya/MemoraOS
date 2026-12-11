@@ -24,6 +24,21 @@ Status of each item: see `docs/NEXT_IMPLEMENTATION_STATUS.md`. Nothing here chan
 - `docs/SECURITY.md`, the roadmap and the status docs no longer say encryption at rest is missing.
 - `plan` and `tier` are single-valued attributes, so "the current plan" no longer returns the old and the new plan together (found while writing a Memory CI contract).
 
+## [0.8.0] - 2026-12-11
+
+### Added
+- **Retrieval & answerability upgrades**:
+  - `router.py` preserves capitalized entities after leading question words and excludes prepositions/quantifiers from `_head_term` / `terms`.
+  - `answer.py` (`compose_passage_answer`) keeps the immediately following sentence of an anchor intro/heading even when it introduces no new query stems.
+  - `recall.py` (`_weak_prose_slot`) prevents weak generic `"is"`/verb facts from `source_type="document"` from hijacking prose queries over `hybrid`.
+  - `presets` (`MemoryOS.local(preset="fast" | "strict" | "accurate")`), `Settings.contextual_chunking` (origin/heading/date prefixes on indexed text while keeping `original_content` verbatim for `quote_sha256`), and `Settings.cross_encoder_support`.
+  - **Context Budget Compiler**: `recall(..., max_tokens=N)` / `memoraos recall --max-tokens N`.
+- **Copy-on-Write Git-Branch Memory** (`src/memoraos/branch.py`, `memoraos branch status|list|merge`): branch-scoped project overlays with semantic contradiction checks before merging to `main`.
+- **Cryptographic Memory Receipts** (`src/memoraos/attest.py`, `memoraos attest`, `memoraos verify-receipt`): standalone selective-disclosure `.receipt.json` proofs anchored to the audit hash chain (with optional HMAC).
+- **Epistemic Taint Tracking** (`taint_level`, `combine_taint` in `security.py`) blocking `untrusted` memories from `PreToolUse` hook injections, plus **Windsurf & VS Code** hook support in `hooks.py`.
+- **Chrome / Edge MV3 Browser Extension** (`extensions/chrome/`) connecting ChatGPT, Claude.ai, Gemini, and Perplexity to `memoraos serve`.
+- **Real-docs benchmark jump**: `memoraos` moved `56.2% → 64.1%` (held-out unanswerable refused `83.3% → 100.0%`), `memoraos[anchor=0.4]` reached `70.3%`, and `memoraos[anchor=0.25]` reached `76.6%` (held-out `68.2%`, `100%` refused) vs `68.8%` for `hybrid_rag_gated`.
+
 ## [0.7.0]
 
 ### Added

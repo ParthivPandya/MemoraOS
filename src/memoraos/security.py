@@ -88,3 +88,23 @@ def render_untrusted_context(evidence: Iterable[Evidence]) -> str:
             attrs += f' flags="{",".join(ev.flags)}"'
         parts.append(f"<memory {attrs}>\n{_neutralize(ev.excerpt)}\n</memory>")
     return "\n".join(parts)
+
+
+TAINT_ORDER = {"trusted": 0, "hypothesis": 1, "untrusted": 2}
+
+
+def taint_level(source_type: str | None, verification: str | None, flags: Iterable[str] = ()) -> str:
+    """Return epistemic taint tier: 'trusted' | 'hypothesis' | 'untrusted'."""
+    fl = set(flags)
+    if INJECTION_FLAG in fl or source_type == "external" or verification == "disputed":
+        return "untrusted"
+    if verification == "hypothesis" or source_type in ("inferred", "consolidation") or "hypothesis" in fl:
+        return "hypothesis"
+    return "trusted"
+
+
+def combine_taint(*levels: str) -> str:
+    """Propagate the least-trusted taint level across derived/fused outputs."""
+    if not levels:
+        return "trusted"
+    return max(levels, key=lambda lv: TAINT_ORDER.get(lv, 2))

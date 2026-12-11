@@ -71,13 +71,24 @@ TIME_FILLER = frozenset(
     "last past recent recently ago year years month months week weeks day days over ever during within since until before after "
     "one two three four five six seven eight nine ten twelve earlier later".split()
 )
+_QUESTION_FILLER = frozenset("many much".split())
+_PREPOSITIONS = frozenset("behind above below between through without within around near during among".split())
 
 
 def analyze_query(query: str, now=None) -> QueryFeatures:
-    caps = [m.group(0) for m in _CAPS.finditer(query) if m.group(0).split()[0].lower() not in _FIRST_WORD_STOP]
+    caps = []
+    for m in _CAPS.finditer(query):
+        words_c = m.group(0).split()
+        if words_c and words_c[0].lower() in _FIRST_WORD_STOP:
+            words_c = words_c[1:]
+        if words_c:
+            caps.append(" ".join(words_c))
     tref = parse_time_reference(query, now)
     cleaned = query.replace(tref.text, " ") if tref else query
-    terms = [t for t in content_terms(cleaned) if t not in TIME_FILLER and t not in {stem(w) for w in TIME_FILLER}]
+    terms = [
+        t for t in content_terms(cleaned)
+        if t not in TIME_FILLER and t not in {stem(w) for w in TIME_FILLER} and t not in _QUESTION_FILLER
+    ]
     words = query.split()
     return QueryFeatures(
         text=query,
@@ -106,7 +117,7 @@ def _head_term(text: str, terms: list[str], caps: list[str]) -> str | None:
     cap_words = {w.lower() for c in caps for w in c.split()}
     allowed = set(terms)
     for tok in reversed(tokenize(text)):
-        if tok in STOPWORDS or tok in cap_words or tok.endswith("ing"):
+        if tok in STOPWORDS or tok in cap_words or tok in _PREPOSITIONS or tok in _QUESTION_FILLER or tok.endswith("ing"):
             continue
         s = stem(tok)
         if s in allowed:

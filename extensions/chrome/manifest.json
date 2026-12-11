@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "MemoraOS — Local AI Memory Bridge",
+  "version": "0.8.0",
+  "description": "Capture and recall bitemporal, evidence-grounded memories across ChatGPT, Claude, Gemini, and Perplexity via your local MemoraOS server.",
+  "permissions": ["activeTab", "storage"],
+  "host_permissions": [
+    "http://127.0.0.1:8000/*",
+    "http://localhost:8000/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "MemoraOS"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://claude.ai/*",
+        "https://gemini.google.com/*",
+        "https://www.perplexity.ai/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

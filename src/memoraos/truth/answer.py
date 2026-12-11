@@ -236,6 +236,12 @@ def compose_passage_answer(
     chosen: list[tuple[str, str]] = []
     seen_text: set[str] = set()
     covered: set[str] = set()
+    sent_map: dict[tuple[str, int], str] = {}
+    for mid, text in passages:
+        for si, sent in enumerate(split_sentences(text)):
+            if not detect_prompt_injection(sent):
+                sent_map[(mid, si)] = sent
+    anchor_mid, anchor_si = scored[0][3], -scored[0][2]
     for _c, _r, _s, mid, sent in scored:
         if sent in seen_text:
             continue
@@ -247,6 +253,15 @@ def compose_passage_answer(
         chosen.append((mid, sent))
         seen_text.add(sent)
         covered |= covered_terms(terms, sent)
+        if not new and len(chosen) >= max_sentences:
+            break
+        # A heading or intro sentence often covers the query terms while the actual value/answer sits in the next sentence.
+        if len(chosen) == 1 and len(chosen) < max_sentences:
+            nxt = sent_map.get((anchor_mid, anchor_si + 1))
+            if nxt and nxt not in seen_text:
+                chosen.append((anchor_mid, nxt))
+                seen_text.add(nxt)
+                covered |= covered_terms(terms, nxt)
         if len(chosen) >= max_sentences:
             break
     return PassageAnswer(" ".join(s for _, s in chosen), chosen, len(covered) / len(terms), flags, covered, scored[0][0])

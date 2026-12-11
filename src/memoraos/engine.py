@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from .config import Settings
+from .config import PRESETS, Settings
 from .extraction.base import MemoryExtractor
 from .extraction.pipeline import build_extractor
 from .extraction.schema import ExtractionResult
@@ -75,7 +75,17 @@ class MemoryOS:
         id_factory: IdFactory | None = None,
         latent: LatentBackend | None = None,
         extractor: MemoryExtractor | None = None,
+        preset: str | None = None,
     ):
+        if preset is not None:
+            if preset not in PRESETS:
+                raise ValueError(f"unknown preset {preset!r} (expected one of {list(PRESETS)})")
+            if settings is None:
+                settings = Settings(**PRESETS[preset])
+            else:
+                updates = {k: v for k, v in PRESETS[preset].items() if k not in settings.model_fields_set}
+                if updates:
+                    settings = settings.model_copy(update=updates)
         self.settings = settings or Settings()
         self.clock: Clock = clock or utcnow
         self.new_id: IdFactory = id_factory or new_id
@@ -83,6 +93,10 @@ class MemoryOS:
             self.settings.db_path if str(self.settings.db_path) != ":memory:" else ":memory:",
             self.settings.encryption_passphrase or os.environ.get(ENV_KEY) or None,
         )
+        if preset == "accurate" and embedder is None:
+            embedder = _default_neural_embedder(self.settings.embedding_dim)
+        if preset == "accurate" and reranker is None:
+            reranker = _default_neural_reranker()
         self.embedder: BaseEmbeddingProvider = adapt_embedder(embedder or HashingEmbedder(self.settings.embedding_dim))
         self.chat = chat
         self.reranker: RerankProvider = reranker or LexicalReranker()
@@ -102,7 +116,10 @@ class MemoryOS:
     @classmethod
     def local(cls, path: str | Path | None = None, **kwargs: Any) -> MemoryOS:
         """Create an on-disk instance (default ``./.memoraos``) with zero configuration and no network."""
-        settings = kwargs.pop("settings", None) or Settings()
+        preset = kwargs.get("preset")
+        settings = kwargs.pop("settings", None)
+        if settings is None:
+            settings = Settings(**PRESETS[preset]) if preset in PRESETS else Settings()
         if path is not None:
             if str(path) == ":memory:":
                 settings = settings.model_copy(update={"data_dir": Path("."), "db_filename": ":memory:"})
@@ -186,7 +203,8 @@ class MemoryOS:
         base_rel = SOURCE_RELIABILITY[source_type] if reliability is None else reliability
         rel = adjust_reliability(base_rel, verification)
         chunks = chunk_text(text, self.settings.chunk_chars, self.settings.chunk_overlap) or [text.strip()]
-        vectors = self.store.embed_texts(chunks)
+        indexed = [_contextualize(c, text, origin, eff) for c in chunks] if self.settings.contextual_chunking else chunks
+        vectors = self.store.embed_texts(indexed)
         explicit = [_to_extracted(f) for f in facts] if facts else None
         # extraction runs before the write transaction so a slow model call never holds the database lock
         extractions = self._extract_chunks(scope, level, chunks, explicit, extract)
@@ -223,7 +241,7 @@ class MemoryOS:
                         md["flags"] = ["possible_prompt_injection"]
                     mid = self.store.insert_memory(
                         conn, scope, level, source_id=sid, chunk_index=i, original=chunk, category=cat,
-                        confidence=1.0, effective_at=mem_eff, metadata=md, vector=vectors[i],
+                        confidence=1.0, effective_at=mem_eff, metadata=md, vector=vectors[i], indexed=indexed[i],
                     )
                     entities = self.extractor.extract_entities(chunk, chunk_facts)
                     if self.entity_extractor:
@@ -359,13 +377,13 @@ class MemoryOS:
     def recall(
         self, query: str, *, user_id: str, tenant_id: str = "default", agent_id: str | None = None, session_id: str | None = None,
         project_id: str | None = None, top_k: int | None = None, as_of: str | None = None, strategy: str | None = None,
-        synthesize: bool = False, use_cache: bool = True,
+        synthesize: bool = False, use_cache: bool = True, max_tokens: int | None = None,
     ) -> RecallResultModel:
         """Answer a question from memory, returning the answer, evidence, and the strategy that produced it."""
         scope = self.scope_for(user_id, tenant_id, agent_id, session_id, project_id)
         if self.settings.adaptive_learning:
             self.router.learned_policy = make_policy(self.db, tenant_id, self.settings.learning_min_samples)
-        return self.recaller.recall(scope, query, top_k=top_k, as_of=to_ts(as_of) if as_of else None, strategy=strategy, synthesize=synthesize, use_cache=use_cache)
+        return self.recaller.recall(scope, query, top_k=top_k, as_of=to_ts(as_of) if as_of else None, strategy=strategy, synthesize=synthesize, use_cache=use_cache, max_tokens=max_tokens)
 
     def what_did_you_know(self, query: str, as_of: str, **kwargs: Any) -> RecallResultModel:
         """Time travel: answer using only what had been recorded by ``as_of``."""
@@ -1107,3 +1125,42 @@ def _flatten(obj: dict, prefix: str = "") -> list[tuple[str, Any]]:
         else:
             out.append((key, v))
     return out
+
+
+def _default_neural_embedder(dim: int) -> EmbeddingProvider:
+    try:
+        from .providers.embeddings import SentenceTransformerEmbedder
+
+        emb = SentenceTransformerEmbedder("all-MiniLM-L6-v2")
+        emb.embed(["warmup"])
+        return emb
+    except Exception:  # noqa: BLE001
+        return HashingEmbedder(dim)
+
+
+def _default_neural_reranker() -> RerankProvider:
+    try:
+        from .providers.rerank import CrossEncoderReranker
+
+        rr = CrossEncoderReranker("cross-encoder/ms-marco-MiniLM-L-6-v2")
+        rr.rerank("q", ["doc"])
+        return rr
+    except Exception:  # noqa: BLE001
+        return LexicalReranker()
+
+
+def _contextualize(chunk: str, full_text: str, origin: str | None, effective_at: str | None) -> str:
+    """Prepend origin, nearest preceding Markdown heading and date to indexed text (preserving original_content)."""
+    parts = []
+    if origin:
+        parts.append(origin)
+    idx = full_text.find(chunk[:60])
+    if idx > 0:
+        for line in reversed(full_text[:idx].splitlines()):
+            line_s = line.strip()
+            if line_s.startswith("#"):
+                parts.append(line_s.lstrip("#").strip())
+                break
+    if effective_at:
+        parts.append(effective_at[:10])
+    return f"[{' | '.join(parts)}] {chunk}" if parts else chunk

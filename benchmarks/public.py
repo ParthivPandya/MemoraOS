@@ -83,7 +83,7 @@ class Retrievers:
         if system == "memoraos_retriever":
             r = self.mem.recaller
             ctx = Ctx(self.mem.scope_for(U), q, analyze_query(q, utcnow()), None, k, self.mem.store.now())
-            return [self.mem_unit.get(c.memory_id, "") for c in r.hybrid(ctx, k)]
+            return [self.mem_unit.get(c.memory_id, "") for c in r.hybrid(ctx, 50)[:k]]
         pool = 50
         if system == "bm25":
             return self._units([c.memory_id for c in self.bm25.search(q, k)])

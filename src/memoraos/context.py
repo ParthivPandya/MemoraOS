@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .engine import MemoryOS
-from .security import SYSTEM_POLICY, neutralize, redact_secrets, render_untrusted_context
+from .security import SYSTEM_POLICY, neutralize, redact_secrets, render_untrusted_context, taint_level
 
 OPEN, CLOSE = "<memoraos_context>", "</memoraos_context>"
 
@@ -35,7 +35,7 @@ def _warning_line(w: dict) -> str:
 
 def build_context(
     engine: MemoryOS, query: str, *, user_id: str, tenant_id: str = "default", max_evidence: int = 4, max_warnings: int = 3,
-    with_evidence: bool = True,
+    with_evidence: bool = True, block_untrusted: bool = False,
 ) -> MemoryContext:
     """Cited evidence for ``query`` (only when MemoraOS can support an answer) and matching failed attempts.
 
@@ -51,7 +51,10 @@ def build_context(
     if with_evidence:
         res = engine.recall(query, user_id=user_id, tenant_id=tenant_id)
         if res.status != "insufficient_evidence":
-            evidence = [e for e in res.evidence if e.kind != "path"][:max_evidence]
+            cands = [e for e in res.evidence if e.kind != "path"]
+            if block_untrusted:
+                cands = [e for e in cands if taint_level(e.source_type, e.verification, e.flags) != "untrusted"]
+            evidence = cands[:max_evidence]
             recall_id = res.recall_id
     if not evidence and not warnings:
         return MemoryContext()

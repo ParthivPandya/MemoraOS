@@ -19,7 +19,7 @@ from .engine import MemoryOS
 
 MARKER = "memoraos"
 MAX_CHARS = 2000
-AGENTS = ("claude-code", "cursor", "codex")
+AGENTS = ("claude-code", "cursor", "codex", "windsurf", "vscode")
 
 
 def _text_of(message: Any) -> str:
@@ -120,7 +120,7 @@ def inject(engine: MemoryOS, payload: dict, user_id: str, agent: str = "claude-c
         ctx = build_context(engine, query, user_id=user_id) if query else None
     elif event == "PreToolUse" and agent == "claude-code":
         query = _tool_query(payload)
-        ctx = build_context(engine, query, user_id=user_id, with_evidence=False) if query else None
+        ctx = build_context(engine, query, user_id=user_id, with_evidence=False, block_untrusted=True) if query else None
     else:
         return ""
     return _additional_context(event, ctx.text) if ctx else ""
@@ -132,6 +132,8 @@ _SPECS = {
     "claude-code": ("nested", ("UserPromptSubmit", "PreToolUse", "Stop")),
     "codex": ("nested", ("UserPromptSubmit", "Stop")),
     "cursor": ("flat", ("beforeSubmitPrompt", "afterAgentResponse")),
+    "windsurf": ("flat", ("post_write_code", "post_run_command")),
+    "vscode": ("nested", ("Stop",)),
 }
 
 
@@ -159,6 +161,10 @@ def config_path(agent: str, *, project: bool = False) -> Path:
         return base / ".claude" / "settings.json"
     if agent == "cursor":
         return base / ".cursor" / "hooks.json"
+    if agent == "windsurf":
+        return base / ".windsurf" / "hooks.json"
+    if agent == "vscode":
+        return base / ".vscode" / "hooks.json"
     if agent == "codex":
         home = Path.cwd() / ".codex" if project else Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
         return home / "hooks.json"
@@ -239,7 +245,7 @@ def agent_home(agent: str) -> Path:
     """The directory whose existence says the agent is installed for this user."""
     if agent == "codex":
         return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
-    return Path.home() / {"claude-code": ".claude", "cursor": ".cursor"}[agent]
+    return Path.home() / {"claude-code": ".claude", "cursor": ".cursor", "windsurf": ".windsurf", "vscode": ".vscode"}[agent]
 
 
 def detect_agents() -> list[str]:

@@ -222,18 +222,19 @@ class Store:
     def insert_memory(
         self, conn: sqlite3.Connection, scope: Scope, level: ScopeLevel, *, source_id: str, chunk_index: int,
         original: str, category: str, confidence: float, effective_at: str | None, derived: bool = False,
-        metadata: dict | None = None, vector: np.ndarray | None = None,
+        metadata: dict | None = None, vector: np.ndarray | None = None, indexed: str | None = None,
     ) -> str:
         mid = self.new_id("mem")
-        norm = normalize_content(original)
-        chash = content_hash(norm)
+        norm = normalize_content(indexed or original)
+        chash = content_hash(normalize_content(original))
+        ehash = content_hash(norm)
         now = self.now()
         cur = conn.execute(
             "INSERT INTO memories(id, tenant_id, user_id, scope_level, scope_id, source_id, chunk_index, original_content,"
             " normalized_content, content_hash, category, confidence, created_at, effective_at, updated_at, version, derived,"
             " embedding_hash, embedding_model, metadata) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)",
             (mid, scope.tenant_id, scope.user_id, level, write_scope_id(scope, level), source_id, chunk_index, original,
-             norm, chash, category, confidence, now, effective_at, now, int(derived), chash if vector is not None else None,
+             norm, chash, category, confidence, now, effective_at, now, int(derived), ehash if vector is not None else None,
              self.embedder.name if vector is not None else None, json.dumps(metadata or {}, default=str)),
         )
         conn.execute("INSERT INTO memories_fts(rowid, content) VALUES(?,?)", (cur.lastrowid, norm))

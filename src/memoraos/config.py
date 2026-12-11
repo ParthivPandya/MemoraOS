@@ -13,6 +13,21 @@ ANSWERABILITY_POLICIES: dict[str, tuple[float | None, float | None]] = {
     "strict": (None, None), "balanced": (0.6, 0.55), "high_recall": (0.5, 0.45), "extractive_only": (0.6, 0.55),
 }
 
+PRESETS: dict[str, dict] = {
+    "fast": {},
+    "strict": {"answerability": "strict", "min_anchor_coverage": 0.5},
+    "accurate": {
+        "rerank": "on",
+        "rerank_top_n": 20,
+        "fusion_strategy": "weighted_rrf",
+        "fusion_weights": {"bm25": 1.2, "vector": 1.0},
+        "answerability": "balanced",
+        "min_anchor_coverage": 0.3,
+        "contextual_chunking": True,
+        "cross_encoder_support": 0.0,
+    },
+}
+
 
 class Settings(BaseModel):
     """All tunables in one validated place. Every value has a documented reason."""
@@ -73,6 +88,14 @@ class Settings(BaseModel):
     predicate_hints: bool = Field(default=True, description='Map phrasings like "how much ... make" to the salary attribute for fact lookup.')
     rerank: str = Field(default="off", description="off | on. Reorders the fused top candidates with the configured reranker.")
     rerank_top_n: int = Field(default=20, ge=2, le=200)
+    contextual_chunking: bool = Field(
+        default=False,
+        description="Prepend origin/heading context to indexed text (normalized_content & embeddings) while preserving verbatim original_content.",
+    )
+    cross_encoder_support: float | None = Field(
+        default=None,
+        description="Minimum cross-encoder logit score to accept a windowed answer when a neural reranker is configured (None = off).",
+    )
 
     # Ingestion
     extraction_mode: str = Field(default="rules", description="rules (offline, default) | llm (LLM, rules fallback) | hybrid (both).")

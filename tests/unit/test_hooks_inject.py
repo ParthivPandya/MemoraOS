@@ -95,7 +95,7 @@ def test_setup_detects_agents_uses_one_absolute_data_dir_and_dry_run_writes_noth
     assert (fake_home / ".codex" / "hooks.json").is_file() and not (fake_home / ".cursor").exists()
     assert [r["status"] for r in hooks.setup("u", tmp_path / "brain")] == ["already up to date"] * 2
     with pytest.raises(ValueError):
-        hooks.setup("u", tmp_path, ["windsurf"])
+        hooks.setup("u", tmp_path, ["unknown-agent"])
 
 
 def test_cli_hook_inject_and_codex_capture_inject_recall_before_storing(tmp_path, monkeypatch, capsys):

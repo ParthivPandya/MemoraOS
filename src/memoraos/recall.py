@@ -421,6 +421,42 @@ class Recaller:
             return True
         return False
 
+    def _cross_encoder_answer(self, ctx: Ctx, ordered: list[Candidate], texts: dict[str, str]) -> tuple[str, list[str], float] | None:
+        """Jointly score (question, candidate window) using a neural reranker when configured."""
+        tau = self.settings.cross_encoder_support
+        if tau is None or self.reranker is None or type(self.reranker).__name__ == "LexicalReranker":
+            return None
+        terms = ctx.feats.terms
+        entities = set(ctx.feats.entity_terms)
+        windows: list[tuple[str, list[str]]] = []
+        for c in ordered[: max(5, ctx.top_k)]:
+            text = texts[c.memory_id]
+            if detect_prompt_injection(text):
+                continue
+            covered = covered_terms(terms, text)
+            if any(t in entities and t not in covered for t in terms):
+                continue
+            sents = [s for s in split_sentences(text) if not detect_prompt_injection(s)]
+            if not sents:
+                continue
+            centre = max(range(len(sents)), key=lambda i: (len(covered_terms(terms, sents[i])), -i))
+            w = self.settings.memory_window
+            win = sents[max(0, centre - w) : centre + w + 1]
+            if win and not self._lacks_answer_type(ctx.query, [(c.memory_id, s) for s in win]) and not self._unmentioned_version(ctx.query, [(c.memory_id, s) for s in win]):
+                windows.append((c.memory_id, win))
+        if not windows:
+            return None
+        try:
+            scores = self.reranker.rerank(ctx.query, [" ".join(w) for _, w in windows])
+        except Exception:  # noqa: BLE001
+            self.rerank_failures += 1
+            return None
+        best = max(range(len(scores)), key=lambda i: scores[i])
+        if float(scores[best]) < tau:
+            return None
+        mid, win = windows[best]
+        return mid, win, float(scores[best])
+
     def _section_answer(self, ctx: Ctx, ordered: list[Candidate], texts: dict[str, str]) -> tuple[str, list[str], float] | None:
         """Section-level support (policies other than strict). A memory (one document section) whose WHOLE text covers
         enough of the question's terms and every named entity may support an answer even when the question's words are
@@ -610,6 +646,9 @@ class Recaller:
         if section is None and use_semantic and not (strict_ok or chain):
             section = self._semantic_answer(ctx, ordered, texts)
             basis = "semantic level: the closest sentence has cosine similarity {:.2f} to the question"
+        if section is None and not (strict_ok or chain) and self.settings.cross_encoder_support is not None:
+            section = self._cross_encoder_answer(ctx, ordered, texts)
+            basis = "cross-encoder level: the window scored {:.2f} against the question"
         if strict_ok:
             out.status, out.answer = "answered", pa.text
         elif section:
@@ -634,12 +673,32 @@ class Recaller:
                 e.flags.append("older_variant")
         return out
 
+    def _weak_prose_slot(self, ctx: Ctx, sq: SlotQuery) -> bool:
+        """Generic 'is'/verb facts extracted from unstructured prose documents should not hijack questions when they
+        miss the question's entities or non-entity terms; let hybrid passage retrieval answer instead."""
+        if not sq.facts or any(f.source_type != "document" for f in sq.facts):
+            return False
+        from .ingestion.lexicon import VERB_PREDICATES
+
+        generic = sq.assumed_subject or all(f.predicate in VERB_PREDICATES or f.predicate == "is" for f in sq.facts)
+        if not generic:
+            return False
+        fact_text = " ".join(f"{f.subject} {f.predicate} {f.object} {f.excerpt}" for f in sq.facts)
+        cov = covered_terms(ctx.feats.terms, fact_text)
+        entities = set(ctx.feats.entity_terms)
+        if any(t in entities and t not in cov for t in ctx.feats.terms):
+            return True
+        non_entity = [t for t in ctx.feats.terms if t not in entities]
+        return bool(non_entity and len(cov & set(non_entity)) / len(non_entity) < self.settings.min_evidence_coverage)
+
     # ---------------------------------------------------------------- strategies
     def run_strategy(self, name: str, ctx: Ctx) -> Outcome:
         pool = self.settings.candidate_pool
         if name in ("exact", "temporal"):
             sq = self._slots(ctx)
             if sq:
+                if self._weak_prose_slot(ctx, sq):
+                    return Outcome(name, notes=["prose fact match too weak; falling back"])
                 return self._fact_outcome(ctx, name, sq)
             if name == "exact":
                 return Outcome(name, notes=[sq.rejected or "no stored fact matches the question's subject and attribute"])
@@ -812,7 +871,7 @@ class Recaller:
     # ---------------------------------------------------------------- public entry
     def recall(
         self, scope: Scope, query: str, *, top_k: int | None = None, as_of: str | None = None, strategy: str | None = None,
-        synthesize: bool = False, use_cache: bool = True, actor: str | None = None,
+        synthesize: bool = False, use_cache: bool = True, actor: str | None = None, max_tokens: int | None = None,
     ) -> RecallResultModel:
         if not query or not query.strip():
             raise ValueError("query must be non-empty")
@@ -869,10 +928,13 @@ class Recaller:
             retrieval_relevance=final.relevance, evidence_coverage=final.coverage, route_confidence=plan.route_confidence,
         )
         ctx_tokens = estimate_tokens(" ".join(e.excerpt for e in final.evidence))
+        kept_evidence = final.evidence[: max(top_k, 1)]
+        if max_tokens is not None and max_tokens > 0 and kept_evidence:
+            kept_evidence, ctx_tokens = _compile_budget(kept_evidence, max_tokens)
         result = RecallResultModel(
             recall_id=new_id("rec"), query=query, answer=answer, status=final.status,  # type: ignore[arg-type]
             supported=final.ok, strategy=final.strategy, strategies_tried=tried, fallback_used=len(tried) > 1,
-            evidence=final.evidence[: max(top_k, 1)], timeline=final.timeline, contradictions=final.contradictions,
+            evidence=kept_evidence, timeline=final.timeline, contradictions=final.contradictions,
             confidence=confidence, plan=plan, flags=flags, latency_ms=round((time.perf_counter() - t0) * 1000, 3),
             context_tokens=ctx_tokens, as_of=as_of,
         )
@@ -932,3 +994,22 @@ class Recaller:
 
 def as_of_is_live(as_of: str | None) -> bool:
     return False
+
+
+def _compile_budget(evidence: list[Evidence], max_tokens: int) -> tuple[list[Evidence], int]:
+    """Pack highest-value cited evidence items within ``max_tokens``."""
+    out: list[Evidence] = []
+    used = 0
+    for ev in evidence:
+        cost = estimate_tokens(ev.excerpt)
+        if out and used + cost > max_tokens:
+            continue
+        if not out and cost > max_tokens:
+            max_chars = max(24, max_tokens * 4 - 3)
+            ev = ev.model_copy(update={"excerpt": ev.excerpt[:max_chars].rstrip() + "..."})
+            cost = estimate_tokens(ev.excerpt)
+        out.append(ev)
+        used += cost
+        if used >= max_tokens:
+            break
+    return out, used

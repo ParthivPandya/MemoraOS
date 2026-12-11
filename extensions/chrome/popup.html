@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>MemoraOS</title>
+  <style>
+    body { font-family: system-ui, sans-serif; width: 340px; padding: 12px; margin: 0; background: #0d1117; color: #e6edf3; }
+    h3 { margin: 0 0 8px; font-size: 14px; }
+    input, textarea, button { width: 100%; box-sizing: border-box; margin-bottom: 8px; padding: 6px 8px; border-radius: 6px; border: 1px solid #30363d; background: #161b22; color: #e6edf3; font-size: 12px; }
+    button { background: #238636; border-color: #2ea043; font-weight: 600; cursor: pointer; }
+    button.secondary { background: #1f6feb; border-color: #388bfd; }
+    pre { background: #161b22; padding: 8px; border-radius: 6px; font-size: 11px; white-space: pre-wrap; max-height: 180px; overflow-y: auto; }
+  </style>
+</head>
+<body>
+  <h3>MemoraOS Local Memory</h3>
+  <input id="apiUrl" placeholder="http://127.0.0.1:8000" value="http://127.0.0.1:8000" />
+  <input id="apiKey" type="password" placeholder="MEMORAOS_API_KEY" />
+  <input id="userId" placeholder="user_id" value="me" />
+  <textarea id="text" rows="3" placeholder="Memory or question (auto-fills selected text)"></textarea>
+  <button id="rememberBtn">Remember Selection / Text</button>
+  <button id="recallBtn" class="secondary">Recall with Evidence</button>
+  <pre id="out">Ready.</pre>
+  <script src="popup.js"></script>
+</body>
+</html>
