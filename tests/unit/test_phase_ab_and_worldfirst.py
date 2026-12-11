@@ -9,9 +9,13 @@ from memoraos.attest import create_receipt, verify_receipt
 from memoraos.branch import branch_diff, list_branches, merge_branch, remember_on_branch
 from memoraos.config import Settings
 from memoraos.hooks import AGENTS, config_path, install, uninstall
+from memoraos.integrations.llamaindex import MemoraOSLlamaRetriever
 from memoraos.routing.router import analyze_query
 from memoraos.security import combine_taint, taint_level
+from memoraos.storage.crypto import is_encrypted_file
+from memoraos.storage.db import convert_database, purge_plaintext_sources, rotate_database_key
 from memoraos.truth.answer import compose_passage_answer
+from memoraos.vault import sync_vault
 
 
 def test_router_preserves_capitalized_entities_after_question_words():
@@ -135,3 +139,53 @@ def test_epistemic_taint_and_windsurf_vscode_hooks(tmp_path: Path):
         assert install(agent, p, f"memoraos hook capture --user u1 --agent {agent}") is True
         assert uninstall(agent, p) is True
         assert config_path(agent, project=True).name == "hooks.json"
+
+
+def test_key_rotation_and_purge_plaintext_sources(tmp_path: Path):
+    data_dir = tmp_path / "mem"
+    mem = MemoryOS.local(data_dir)
+    mem.remember("Sensitive note", user_id="u1")
+    mem.close()
+    (data_dir / "sources").mkdir(exist_ok=True)
+    (data_dir / "sources" / "plain.txt").write_text("secret", encoding="utf-8")
+    (data_dir / "memoraos.db.bak-v1").write_text("old", encoding="utf-8")
+
+    db_path = data_dir / "memoraos.db"
+    convert_database(db_path, "old-pass", to_encrypted=True)
+    assert is_encrypted_file(db_path)
+    rotate_database_key(db_path, "old-pass", "new-pass")
+    assert purge_plaintext_sources(data_dir) == 2
+    assert not (data_dir / "sources" / "plain.txt").exists()
+
+    mem2 = MemoryOS.local(data_dir, settings=Settings(encryption_passphrase="new-pass"))
+    assert len(mem2.list_memories(user_id="u1")) == 1
+    mem2.close()
+
+
+def test_multichunk_vault_edit_preserves_history(tmp_path: Path):
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    note = vault / "guide.md"
+    note.write_text(("Alpha paragraph. " * 60) + "\n\n" + ("Beta paragraph. " * 60), encoding="utf-8")
+    mem = MemoryOS.local(tmp_path / "db")
+    r1 = sync_vault(mem, vault, user_id="u1")
+    assert r1["imported"] == ["guide.md"]
+
+    note.write_text(("Alpha updated. " * 60) + "\n\n" + ("Beta updated. " * 60), encoding="utf-8")
+    r2 = sync_vault(mem, vault, user_id="u1")
+    assert r2["updated_from_file"] == [{"path": "guide.md", "history_kept": True}]
+    mem.close()
+
+
+def test_llamaindex_retriever_and_auto_causal_links():
+    mem = MemoryOS.in_memory()
+    m1 = mem.remember("The retry loop failed under timeout.", user_id="u1").memory_ids[0]
+    m2 = mem.remember(f"Increasing backoff solves {m1}.", user_id="u1").memory_ids[0]
+    lin = mem.lineage(m2, user_id="u1", direction="down")
+    assert any(e["dst"] == m1 and e["kind"] == "solves" for e in lin["edges"])
+
+    ret = MemoraOSLlamaRetriever(mem, user_id="u1")
+    assert ret._retrieve("Which Kubernetes version is used?") == []
+    hits = ret._retrieve("What failed under timeout?")
+    assert len(hits) >= 1
+    mem.close()

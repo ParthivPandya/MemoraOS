@@ -255,6 +255,8 @@ class MemoryOS:
                 memory_ids.append(mid)
                 if chunk_facts:
                     facts_recorded += self.store.insert_facts(conn, scope, level, mid, chunk_facts, reliability=rel, default_valid_from=mem_eff)
+        if not dup_of and memory_ids:
+            self._auto_causal_links(scope, memory_ids[0], text, user_id=user_id, tenant_id=tenant_id)
         if facts_recorded:
             touched = self._facts_for_slots(scope, memory_ids)
         conflicts = self._open_conflicts(touched)
@@ -363,6 +365,15 @@ class MemoryOS:
             if len({x.object_key for x in same}) > 1:
                 out.extend(c for c in build_timeline(same).contradictions if not c.resolved)
         return out
+
+    def _auto_causal_links(self, scope: Scope, src_id: str, text: str, *, user_id: str, tenant_id: str) -> None:
+        for kind, dst_id in _extract_causal_refs(text):
+            if dst_id == src_id:
+                continue
+            try:
+                self.link(src_id, dst_id, kind, user_id=user_id, tenant_id=tenant_id)
+            except (NotFoundError, PermissionDenied, ValueError):
+                continue
 
     def _scope_of_fact(self, f: Fact) -> Scope | None:
         row = self.db.one("SELECT tenant_id, user_id, scope_level, scope_id FROM facts WHERE id=?", (f.id,))
@@ -1164,3 +1175,21 @@ def _contextualize(chunk: str, full_text: str, origin: str | None, effective_at:
     if effective_at:
         parts.append(effective_at[:10])
     return f"[{' | '.join(parts)}] {chunk}" if parts else chunk
+
+
+_AUTO_CAUSAL = (
+    ("causes", r"(?i)\bcauses\s+(mem_[0-9a-f]{8,})\b"),
+    ("solves", r"(?i)\b(?:solves|fixes|fixed)\s+(mem_[0-9a-f]{8,})\b"),
+    ("supersedes", r"(?i)\bsupersedes\s+(mem_[0-9a-f]{8,})\b"),
+    ("blocked_by", r"(?i)\bblocked\s+by\s+(mem_[0-9a-f]{8,})\b"),
+)
+
+
+def _extract_causal_refs(text: str) -> list[tuple[str, str]]:
+    import re
+
+    out: list[tuple[str, str]] = []
+    for kind, pat in _AUTO_CAUSAL:
+        for dst in re.findall(pat, text):
+            out.append((kind, dst))
+    return out

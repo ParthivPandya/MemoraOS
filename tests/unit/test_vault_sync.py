@@ -122,6 +122,6 @@ def test_multi_chunk_edit_reingests_without_duplicating(mem, tmp_path):
     assert n > 1
     note.write_text(body + " Final addition.", encoding="utf-8")
     rep = _sync(mem, tmp_path)
-    assert rep["updated_from_file"] == [{"path": "long.md", "history_kept": False}]
+    assert rep["updated_from_file"] == [{"path": "long.md", "history_kept": True}]
     texts = " ".join(m.original_content for m in mem.list_memories(user_id=U))
     assert "Final addition" in texts

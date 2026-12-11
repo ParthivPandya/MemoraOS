@@ -13,7 +13,7 @@ from .bundle import KEY_ENV as BUNDLE_KEY_ENV
 from .config import Settings
 from .engine import MemoryOS
 from .storage.crypto import ENV_KEY, EncryptionError
-from .storage.db import convert_database
+from .storage.db import convert_database, purge_plaintext_sources, rotate_database_key
 
 
 def _engine(args: argparse.Namespace) -> MemoryOS:
@@ -122,8 +122,10 @@ def main(argv: list[str] | None = None) -> int:
     rp.add_argument("--user", required=True)
     rp.add_argument("--exclude", nargs="*", default=[], help="memory ids to remove")
     rp.add_argument("--leave-one-out", action="store_true", help="remove each cited memory in turn")
-    sub.add_parser("encrypt", help=f"encrypt the database file in place (passphrase from {ENV_KEY})")
+    en = sub.add_parser("encrypt", help=f"encrypt the database file in place (passphrase from {ENV_KEY})")
+    en.add_argument("--purge-sources", action="store_true", help="also remove plaintext copies under sources/ and *.bak* backups")
     sub.add_parser("decrypt", help=f"decrypt the database file in place (passphrase from {ENV_KEY})")
+    sub.add_parser("rotate-key", help=f"rotate encryption passphrase ({ENV_KEY} -> MEMORAOS_NEW_ENCRYPTION_KEY)")
 
     k = sub.add_parser("keys", help="manage API keys")
     ks = k.add_subparsers(dest="keys_cmd", required=True)
@@ -233,6 +235,19 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "ci":
         return _ci(args)
+    if args.cmd == "rotate-key":
+        old_p, new_p = os.environ.get(ENV_KEY), os.environ.get("MEMORAOS_NEW_ENCRYPTION_KEY")
+        if not old_p or not new_p:
+            print(f"Set both {ENV_KEY} and MEMORAOS_NEW_ENCRYPTION_KEY.", file=sys.stderr)
+            return 2
+        db_file = Settings(data_dir=Path(args.data_dir or ".memoraos")).db_path
+        try:
+            rotate_database_key(db_file, old_p, new_p)
+        except (EncryptionError, OSError) as exc:
+            print(f"memoraos rotate-key: {exc}", file=sys.stderr)
+            return 2
+        print(f"{db_file}: key rotated.")
+        return 0
     if args.cmd in ("encrypt", "decrypt"):
         passphrase = os.environ.get(ENV_KEY)
         if not passphrase:
@@ -244,7 +259,9 @@ def main(argv: list[str] | None = None) -> int:
         except (EncryptionError, OSError) as exc:
             print(f"memoraos {args.cmd}: {exc}", file=sys.stderr)
             return 2
-        print(f"{db_file}: {args.cmd}ed. Plain copies under 'sources/' and old backups are not touched; remove them if they are sensitive.")
+        purged = purge_plaintext_sources(db_file.parent) if getattr(args, "purge_sources", False) else 0
+        extra = f" Purged {purged} plaintext file(s)." if purged else " Plain copies under 'sources/' and old backups are not touched; pass --purge-sources to remove them."
+        print(f"{db_file}: {args.cmd}ed.{extra}")
         return 0
     if args.cmd == "keys":
         data = Path(args.data_dir or ".memoraos")

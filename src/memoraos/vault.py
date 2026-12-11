@@ -208,21 +208,29 @@ def _file_to_memory(mem: MemoryOS, rel: str, ent: dict, text: str, kw: dict, rep
         rep["skipped"].append({"path": rel, "reason": "edited to empty; delete the memory explicitly if intended"})
         return
     ids: list[str] = ent["memory_ids"]
+    chunks = chunk_text(content, mem.settings.chunk_chars, mem.settings.chunk_overlap) or [content.strip()]
     single = len(ids) == 1 and not ent.get("shared")
-    one_chunk = len(chunk_text(content, mem.settings.chunk_chars, mem.settings.chunk_overlap)) <= 1
-    in_place = single and (one_chunk or ent["kind"] == "export")
-    rep["updated_from_file"].append({"path": rel, "history_kept": in_place})
+    in_place = not ent.get("shared") and (len(ids) == len(chunks) or (single and ent["kind"] == "export"))
+    history_kept = in_place or (not ent.get("shared") and bool(ids))
+    rep["updated_from_file"].append({"path": rel, "history_kept": history_kept})
     if dry_run:
         return
-    if in_place:
+    if single and ent["kind"] == "export":
         mem.correct(ids[0], content, reason="vault sync: note edited", **kw)
         new_ids, shared = ids, False
+    elif not ent.get("shared") and ids:
+        new_ids = []
+        for idx in range(min(len(ids), len(chunks))):
+            mem.correct(ids[idx], chunks[idx], reason="vault sync: note edited", **kw)
+            new_ids.append(ids[idx])
+        for extra in chunks[len(ids) :]:
+            res = mem.remember(extra, source_type="document", origin=f"vault:{rel}", **kw)
+            new_ids.extend(res.memory_ids)
+        for leftover in ids[len(chunks) :]:
+            mem.db.execute("UPDATE memories SET status='inactive', updated_at=? WHERE id=?", (mem.store.now(), leftover))
+        shared = False
     else:
         res = mem.remember(content, source_type="document", origin=f"vault:{rel}", **kw)
-        if not ent.get("shared"):
-            for i in ids:
-                if i not in res.memory_ids:
-                    mem.forget(i, **kw)
         new_ids, shared = res.memory_ids, bool(res.duplicate_of) and res.duplicate_of not in ids
     parts = []
     for i in new_ids:

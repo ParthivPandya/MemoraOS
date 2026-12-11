@@ -396,6 +396,40 @@ def convert_database(path: str | Path, passphrase: str, *, to_encrypted: bool) -
     os.replace(tmp, p)
 
 
+def rotate_database_key(path: str | Path, old_passphrase: str, new_passphrase: str) -> None:
+    """Re-encrypt an encrypted database file with a new passphrase (atomic, verified)."""
+    p = Path(path)
+    if not p.is_file():
+        raise FileNotFoundError(str(p))
+    if not crypto.is_encrypted_file(p):
+        raise crypto.EncryptionError(f"{p} is not encrypted.")
+    blob = p.read_bytes()
+    plain = crypto.decrypt(crypto.derive_key(old_passphrase, crypto.read_salt(blob)), blob)
+    salt = crypto.new_salt()
+    new_key = crypto.derive_key(new_passphrase, salt)
+    new_blob = crypto.encrypt(new_key, salt, plain)
+    if crypto.decrypt(new_key, new_blob) != plain:
+        raise crypto.EncryptionError("Key rotation verification failed; original file untouched.")
+    crypto.write_atomic(p, new_blob)
+
+
+def purge_plaintext_sources(data_dir: str | Path) -> int:
+    """Delete retained plaintext copies under ``<data_dir>/sources`` and ``*.bak*`` backups. Returns files removed."""
+    d = Path(data_dir)
+    removed = 0
+    src_dir = d / "sources"
+    if src_dir.is_dir():
+        for f in src_dir.rglob("*"):
+            if f.is_file():
+                f.unlink()
+                removed += 1
+    for f in d.glob("*.bak*"):
+        if f.is_file():
+            f.unlink()
+            removed += 1
+    return removed
+
+
 def _split_statements(script: str) -> list[str]:
     """Split a migration script on semicolons that end a statement (no triggers used)."""
     return [s.strip() for s in script.split(";\n") if s.strip()]
